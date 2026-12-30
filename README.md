@@ -15,6 +15,8 @@
 - **局域网与 MQTT 双通道**：支持 UDP 广播（`10181` / `10182`）自动发现设备、一键同步 MQTT 配置到设备，以及在未连接 MQTT 时自动降级走局域网控制。
 - **内置示例预览模式**：空状态下可一键加载 3 台示例设备体验完整界面与实时功率波动曲线。
 
-## 云端编译（GitHub Actions）
+## 下载与云端编译（GitHub Actions）
 
-本地无需安装 JDK / Android SDK。每次推送到 `main` / `master` 或手动触发 **Build Android APK** workflow 后，可在仓库 **Actions** 页面下载构建产物 `SmartControlNext-debug-apk`。
+本地无需安装 JDK / Android SDK：
+- **直接下载安装包**：前往仓库 [Releases](https://github.com/1736608552/SmartControlNext/releases) 页面下载 `*.apk` 直接安装（Android 7.0+）。
+- **自动发布新版本**：推送形如 `v2.0.1` 的 tag 即可自动构建并创建 GitHub Release（配置 `KEYSTORE_BASE64` 等 Secrets 后会自动附带正式签名 Release APK）。
