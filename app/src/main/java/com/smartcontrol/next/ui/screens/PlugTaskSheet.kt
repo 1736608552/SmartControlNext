@@ -72,7 +72,7 @@ fun PlugTaskSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = if (allowRename) "$plugName · 插孔设置" else "定时与倒计时",
+                text = if (allowRename) "$plugName · 重命名与定时" else "定时与倒计时",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )

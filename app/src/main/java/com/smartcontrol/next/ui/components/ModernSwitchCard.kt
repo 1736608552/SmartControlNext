@@ -1,8 +1,9 @@
 package com.smartcontrol.next.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.smartcontrol.next.data.protocol.PlugChannel
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModernPlugCard(
     plug: PlugChannel,
@@ -72,10 +74,16 @@ fun ModernPlugCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .clickable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggle(!plug.isOn)
-            },
+            .combinedClickable(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggle(!plug.isOn)
+                },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpenSettings()
+                }
+            ),
         color = bgColor,
         shape = RoundedCornerShape(22.dp)
     ) {
@@ -105,8 +113,8 @@ fun ModernPlugCard(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Schedule,
-                        contentDescription = "定时与设置",
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "重命名与定时",
                         tint = if (enabledTasks > 0) {
                             MaterialTheme.colorScheme.primary
                         } else {

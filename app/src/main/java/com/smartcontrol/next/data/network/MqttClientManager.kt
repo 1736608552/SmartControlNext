@@ -92,6 +92,7 @@ class MqttClientManager(private val scope: CoroutineScope) {
                 )
                 mqttClient.setCallback(object : MqttCallbackExtended {
                     override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                        if (client !== mqttClient) return
                         _status.value = MqttStatus(
                             MqttConnectionStatus.CONNECTED,
                             if (reconnect) "已重新连接" else "已连接"
@@ -100,13 +101,15 @@ class MqttClientManager(private val scope: CoroutineScope) {
                     }
 
                     override fun connectionLost(cause: Throwable?) {
+                        if (client !== mqttClient) return
                         _status.value = MqttStatus(
                             MqttConnectionStatus.DISCONNECTED,
-                            cause?.localizedMessage ?: "连接已断开，等待重连"
+                            formatMqttError(cause)
                         )
                     }
 
                     override fun messageArrived(topic: String, message: MqttMessage) {
+                        if (client !== mqttClient) return
                         val payload = String(message.payload, StandardCharsets.UTF_8)
                         _messages.tryEmit(MqttIncomingMessage(topic, payload))
                     }
@@ -128,24 +131,45 @@ class MqttClientManager(private val scope: CoroutineScope) {
                 client = mqttClient
                 mqttClient.connect(options, null, object : IMqttActionListener {
                     override fun onSuccess(asyncActionToken: IMqttToken?) {
+                        if (client !== mqttClient) return
                         _status.value = MqttStatus(MqttConnectionStatus.CONNECTED, "已连接")
                         resubscribeAll(mqttClient)
                     }
 
                     override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                        if (client !== mqttClient) return
                         _status.value = MqttStatus(
                             MqttConnectionStatus.ERROR,
-                            exception?.localizedMessage ?: "连接失败"
+                            formatMqttError(exception)
                         )
                     }
                 })
             } catch (e: Exception) {
                 _status.value = MqttStatus(
                     MqttConnectionStatus.ERROR,
-                    e.localizedMessage ?: "无法初始化 MQTT 客户端"
+                    formatMqttError(e)
                 )
             }
         }
+    }
+
+    private fun formatMqttError(error: Throwable?): String {
+        if (error == null) return "连接已断开，等待重连"
+        if (error is org.eclipse.paho.client.mqttv3.MqttException) {
+            val causeMsg = error.cause?.localizedMessage ?: error.cause?.message
+            val detail = when (error.reasonCode) {
+                1 -> "协议版本不兼容 (1)"
+                2 -> "Client ID 被拒绝 (2)"
+                3 -> "服务器不可用 (3)"
+                4, 5 -> "用户名或密码错误 (${error.reasonCode})"
+                32103 -> "无法连接服务器，请检查地址/端口或是否误开 TLS (32103)"
+                32109 -> "连接已断开 (32109)"
+                32000 -> "连接超时 (32000)"
+                else -> "错误码 ${error.reasonCode}"
+            }
+            return if (!causeMsg.isNullOrBlank()) "$detail：$causeMsg" else detail
+        }
+        return error.localizedMessage ?: error.javaClass.simpleName
     }
 
     private fun resubscribeAll(mqttClient: MqttAsyncClient) {
@@ -156,13 +180,13 @@ class MqttClientManager(private val scope: CoroutineScope) {
         }
     }
 
-    fun publish(topic: String, payload: String): Boolean {
+    fun publish(topic: String, payload: String, retained: Boolean = false): Boolean {
         val mqttClient = client ?: return false
         if (!mqttClient.isConnected) return false
         return runCatching {
             val message = MqttMessage(payload.toByteArray(StandardCharsets.UTF_8)).apply {
                 qos = 0
-                isRetained = false
+                isRetained = retained
             }
             mqttClient.publish(topic, message)
             true
@@ -180,6 +204,7 @@ class MqttClientManager(private val scope: CoroutineScope) {
         val existing = client
         client = null
         if (existing != null) {
+            runCatching { existing.setCallback(null) }
             runCatching {
                 if (existing.isConnected) existing.disconnectForcibly(500, 500)
             }

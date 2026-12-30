@@ -103,6 +103,33 @@ class SmartControlViewModel(
 
     fun refreshDevice(entity: DeviceEntity) = repository.queryDeviceState(entity)
 
+    fun queryAdvancedSettings(entity: DeviceEntity) = repository.queryAdvancedSettings(entity)
+
+    fun setLedLock(entity: DeviceEntity, enabled: Boolean) = repository.setLedLock(entity, enabled)
+
+    fun setChildLock(entity: DeviceEntity, enabled: Boolean) = repository.setChildLock(entity, enabled)
+
+    fun setReportInterval(entity: DeviceEntity, seconds: Int) =
+        repository.setReportInterval(entity, seconds)
+
+    fun setPowerCalibration(entity: DeviceEntity, coefficient: Double) =
+        repository.setPowerCalibration(entity, coefficient)
+
+    fun setFirmwareDeviceName(entity: DeviceEntity, newName: String) =
+        repository.setFirmwareDeviceName(entity, newName)
+
+    fun restartDevice(entity: DeviceEntity) = repository.restartDevice(entity)
+
+    fun activateDevice(entity: DeviceEntity, code: String) = repository.activateDevice(entity, code)
+
+    fun startOtaUpgrade(entity: DeviceEntity, url: String) = repository.startOtaUpgrade(entity, url)
+
+    fun publishHaDiscovery(entity: DeviceEntity) = repository.publishHaDiscovery(entity)
+
+    fun selectDevice(mac: String?) {
+        viewModelScope.launch { repository.saveSelectedDeviceMac(mac) }
+    }
+
     fun queryPlugTasks(entity: DeviceEntity, plugIndex: Int) =
         repository.queryPlugTasks(entity, plugIndex)
 

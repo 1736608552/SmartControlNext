@@ -17,15 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import com.smartcontrol.next.ui.SmartControlViewModel
 import com.smartcontrol.next.ui.screens.AddDeviceScreen
-import com.smartcontrol.next.ui.screens.DeviceDetailScreen
-import com.smartcontrol.next.ui.screens.HomeScreen
+import com.smartcontrol.next.ui.screens.MainDashboardScreen
 import com.smartcontrol.next.ui.screens.SettingsScreen
 import com.smartcontrol.next.ui.theme.SmartControlTheme
 
@@ -75,46 +72,45 @@ private fun SmartControlRoot(vm: SmartControlViewModel) {
         ) {
             NavHost(
                 navController = navController,
-                startDestination = "home"
+                startDestination = "dashboard"
             ) {
-                composable("home") {
-                    HomeScreen(
+                composable("dashboard") {
+                    val activeMac = homeState.devices
+                        .firstOrNull { it.entity.mac == settings.selectedDeviceMac }?.entity?.mac
+                        ?: homeState.devices.firstOrNull()?.entity?.mac
+                    val historyFlow = remember(activeMac) {
+                        if (activeMac != null) vm.observePowerHistory(activeMac)
+                        else kotlinx.coroutines.flow.flowOf(emptyList())
+                    }
+                    val history by historyFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                    MainDashboardScreen(
                         state = homeState,
-                        onOpenDevice = { mac -> navController.navigate("device/$mac") },
-                        onToggleDeviceAll = { item, target -> vm.toggleAllPlugs(item.entity, target) },
-                        onRefreshAll = vm::refreshAllDevices,
+                        selectedDeviceMac = activeMac,
+                        powerHistory = history,
+                        onSelectDevice = vm::selectDevice,
+                        onRefreshDevice = { vm.refreshDevice(it.entity) },
+                        onQueryAdvancedSettings = { vm.queryAdvancedSettings(it.entity) },
+                        onQueryTasks = { item, idx -> vm.queryPlugTasks(item.entity, idx) },
+                        onTogglePlug = { item, idx, on -> vm.togglePlug(item.entity, idx, on) },
+                        onToggleAll = { item, on -> vm.toggleAllPlugs(item.entity, on) },
+                        onRenamePlug = { item, idx, name -> vm.renamePlug(item.entity, idx, name) },
+                        onSaveTask = { item, idx, task -> vm.savePlugTask(item.entity, idx, task) },
+                        onSetFirmwareName = { item, name -> vm.setFirmwareDeviceName(item.entity, name) },
+                        onUpdateMeta = { item, name, room -> vm.updateDeviceMeta(item.entity, name, room) },
+                        onSetLedLock = { item, on -> vm.setLedLock(item.entity, on) },
+                        onSetChildLock = { item, on -> vm.setChildLock(item.entity, on) },
+                        onSetInterval = { item, sec -> vm.setReportInterval(item.entity, sec) },
+                        onSetCalibration = { item, coef -> vm.setPowerCalibration(item.entity, coef) },
+                        onActivate = { item, code -> vm.activateDevice(item.entity, code) },
+                        onRestart = { vm.restartDevice(it.entity) },
+                        onOtaUpgrade = { item, url -> vm.startOtaUpgrade(item.entity, url) },
+                        onSyncMqtt = { vm.syncMqttConfig(it.entity) },
+                        onPublishHaDiscovery = { vm.publishHaDiscovery(it.entity) },
+                        onDeleteDevice = vm::deleteDevice,
                         onAddDevice = { navController.navigate("add") },
                         onOpenSettings = { navController.navigate("settings") },
                         onAddDemo = vm::addDemoDevices
-                    )
-                }
-
-                composable(
-                    route = "device/{mac}",
-                    arguments = listOf(navArgument("mac") { type = NavType.StringType })
-                ) { entry ->
-                    val mac = entry.arguments?.getString("mac") ?: return@composable
-                    val item = homeState.devices.firstOrNull { it.entity.mac == mac }
-                    if (item == null) {
-                        LaunchedEffect(Unit) { navController.popBackStack() }
-                        return@composable
-                    }
-                    val historyFlow = remember(mac) { vm.observePowerHistory(mac) }
-                    val history by historyFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-
-                    DeviceDetailScreen(
-                        item = item,
-                        powerHistory = history,
-                        onBack = { navController.popBackStack() },
-                        onRefresh = { vm.refreshDevice(item.entity) },
-                        onQueryTasks = { idx -> vm.queryPlugTasks(item.entity, idx) },
-                        onTogglePlug = { idx, on -> vm.togglePlug(item.entity, idx, on) },
-                        onToggleAll = { on -> vm.toggleAllPlugs(item.entity, on) },
-                        onRenamePlug = { idx, name -> vm.renamePlug(item.entity, idx, name) },
-                        onSaveTask = { idx, task -> vm.savePlugTask(item.entity, idx, task) },
-                        onSyncMqtt = { vm.syncMqttConfig(item.entity) },
-                        onUpdateMeta = { name, room -> vm.updateDeviceMeta(item.entity, name, room) },
-                        onDelete = { vm.deleteDevice(item.entity.mac) }
                     )
                 }
 
@@ -124,7 +120,10 @@ private fun SmartControlRoot(vm: SmartControlViewModel) {
                         isScanning = isScanning,
                         onStartScan = vm::startLanScan,
                         onStopScan = vm::stopLanScan,
-                        onAddDevice = vm::addDevice,
+                        onAddDevice = { mac, name, type, room ->
+                            vm.addDevice(mac, name, type, room)
+                            vm.selectDevice(com.smartcontrol.next.data.protocol.ProtocolCodec.normalizeMac(mac))
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 }

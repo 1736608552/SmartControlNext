@@ -147,6 +147,20 @@ fun SettingsScreen(
                             }
                         }
 
+                        Text(
+                            text = if (useTls && port == "1883") {
+                                "提示：端口 1883 通常是明文 MQTT，请关闭 TLS 或将端口改为 8883。"
+                            } else {
+                                "说明：明文端口一般为 1883（关闭 TLS），加密端口一般为 8883（开启 TLS）。"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (useTls && port == "1883") {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+
                         OutlinedTextField(
                             value = user,
                             onValueChange = { user = it },

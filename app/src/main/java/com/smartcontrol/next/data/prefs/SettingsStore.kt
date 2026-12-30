@@ -24,7 +24,8 @@ data class AppSettings(
     val mqttPassword: String = "",
     val mqttClientId: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = false
+    val dynamicColor: Boolean = false,
+    val selectedDeviceMac: String? = null
 ) {
     val isMqttConfigured: Boolean
         get() = mqttHost.isNotBlank() && mqttPort in 1..65535
@@ -50,6 +51,7 @@ class SettingsStore(private val context: Context) {
         val MQTT_CLIENT_ID = stringPreferencesKey("mqtt_client_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val SELECTED_DEVICE_MAC = stringPreferencesKey("selected_device_mac")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -68,7 +70,8 @@ class SettingsStore(private val context: Context) {
                 storedId
             },
             themeMode = theme,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
+            selectedDeviceMac = prefs[Keys.SELECTED_DEVICE_MAC]
         )
     }
 
@@ -96,6 +99,13 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = themeMode.name
             prefs[Keys.DYNAMIC_COLOR] = dynamicColor
+        }
+    }
+
+    suspend fun saveSelectedDeviceMac(mac: String?) {
+        context.dataStore.edit { prefs ->
+            if (mac.isNullOrBlank()) prefs.remove(Keys.SELECTED_DEVICE_MAC)
+            else prefs[Keys.SELECTED_DEVICE_MAC] = mac
         }
     }
 }

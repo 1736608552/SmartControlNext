@@ -273,6 +273,10 @@ class SmartControlRepository(
         settingsStore.saveAppearance(themeMode, dynamicColor)
     }
 
+    suspend fun saveSelectedDeviceMac(mac: String?) {
+        settingsStore.saveSelectedDeviceMac(mac)
+    }
+
     fun startLanScan() {
         _discoveredDevices.value = emptyList()
         _isScanning.value = true
@@ -410,6 +414,105 @@ class SmartControlRepository(
         if (entity.isDemo) return
         val type = DeviceType.fromCode(entity.typeCode)
         sendCommand(entity, ProtocolCodec.buildQueryState(type, entity.mac))
+    }
+
+    fun queryAdvancedSettings(entity: DeviceEntity) {
+        if (entity.isDemo) return
+        sendCommand(entity, ProtocolCodec.buildQueryAdvancedSettings(entity.mac))
+    }
+
+    fun setLedLock(entity: DeviceEntity, enabled: Boolean) {
+        _runtimeStates.update { map ->
+            val cur = map[entity.mac] ?: initialRuntimeState(entity)
+            map + (entity.mac to cur.copy(ledLock = enabled))
+        }
+        sendCommand(entity, ProtocolCodec.buildSetLedLock(entity.mac, enabled))
+    }
+
+    fun setChildLock(entity: DeviceEntity, enabled: Boolean) {
+        _runtimeStates.update { map ->
+            val cur = map[entity.mac] ?: initialRuntimeState(entity)
+            map + (entity.mac to cur.copy(childLock = enabled))
+        }
+        sendCommand(entity, ProtocolCodec.buildSetChildLock(entity.mac, enabled))
+    }
+
+    fun setReportInterval(entity: DeviceEntity, seconds: Int) {
+        val s = seconds.coerceIn(1, 3600)
+        _runtimeStates.update { map ->
+            val cur = map[entity.mac] ?: initialRuntimeState(entity)
+            map + (entity.mac to cur.copy(reportIntervalSeconds = s))
+        }
+        sendCommand(entity, ProtocolCodec.buildSetInterval(entity.mac, s))
+        emitNotice("已设置功率上报间隔为 ${s}s")
+    }
+
+    fun setPowerCalibration(entity: DeviceEntity, coefficient: Double) {
+        if (coefficient.isNaN() || !coefficient.isFinite() || coefficient <= 0.0) {
+            emitNotice("校准系数必须为大于 0 的数字")
+            return
+        }
+        _runtimeStates.update { map ->
+            val cur = map[entity.mac] ?: initialRuntimeState(entity)
+            map + (entity.mac to cur.copy(powerCalibration = coefficient))
+        }
+        sendCommand(entity, ProtocolCodec.buildSetPowerCalibration(entity.mac, coefficient))
+        emitNotice("已下发功率校准系数 $coefficient")
+    }
+
+    fun setFirmwareDeviceName(entity: DeviceEntity, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        scope.launch { deviceDao.update(entity.copy(name = trimmed)) }
+        sendCommand(entity, ProtocolCodec.buildSetDeviceName(entity.mac, trimmed))
+        emitNotice("已同步设备名称到固件")
+    }
+
+    fun restartDevice(entity: DeviceEntity) {
+        if (entity.isDemo) {
+            emitNotice("示例设备无需重启")
+            return
+        }
+        sendCommand(entity, ProtocolCodec.buildRestartDevice(entity.mac))
+        emitNotice("已发送重启指令到 ${entity.name}")
+    }
+
+    fun activateDevice(entity: DeviceEntity, code: String) {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return
+        sendCommand(entity, ProtocolCodec.buildActivateDevice(entity.mac, trimmed))
+        emitNotice("已下发激活码")
+    }
+
+    fun startOtaUpgrade(entity: DeviceEntity, url: String) {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            emitNotice("请输入有效的 http(s):// OTA 固件地址")
+            return
+        }
+        _runtimeStates.update { map ->
+            val cur = map[entity.mac] ?: initialRuntimeState(entity)
+            map + (entity.mac to cur.copy(otaProgress = 0))
+        }
+        sendCommand(entity, ProtocolCodec.buildOtaUpgrade(entity.mac, trimmed))
+        emitNotice("已发送 OTA 升级指令，升级期间请勿断电")
+    }
+
+    fun publishHaDiscovery(entity: DeviceEntity) {
+        if (entity.isDemo) {
+            emitNotice("示例设备无需推送 Home Assistant")
+            return
+        }
+        val state = _runtimeStates.value[entity.mac] ?: initialRuntimeState(entity)
+        val payloads = ProtocolCodec.buildTc1HaDiscovery(entity.name, entity.mac, state.plugs)
+        var okCount = 0
+        payloads.forEach { (topic, json) ->
+            if (mqttManager.publish(topic, json, retained = true)) okCount++
+        }
+        emitNotice(
+            if (okCount > 0) "已推送 $okCount 条 Home Assistant 自动发现配置"
+            else "推送失败：请先确保 MQTT 已连接"
+        )
     }
 
     fun queryPlugTasks(entity: DeviceEntity, plugIndex: Int) {

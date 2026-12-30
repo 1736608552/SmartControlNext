@@ -3,7 +3,7 @@ package com.smartcontrol.next.data.protocol
 import org.json.JSONObject
 
 /**
- * Encodes/decodes JSON payloads compatible with the original SmartControl_Android_MQTT firmware.
+ * Encodes/decodes JSON payloads compatible with the original SmartControl_Android_MQTT / zTC1 firmware.
  */
 object ProtocolCodec {
 
@@ -28,6 +28,7 @@ object ProtocolCodec {
         when (type) {
             DeviceType.TC1, DeviceType.DC1 -> {
                 root.put("version", JSONObject.NULL)
+                root.put("ssid", JSONObject.NULL)
                 for (i in 0 until type.plugCount) {
                     val setting = JSONObject().put("name", JSONObject.NULL)
                     val plug = JSONObject()
@@ -48,6 +49,66 @@ object ProtocolCodec {
         }
         return root.toString()
     }
+
+    fun buildQueryAdvancedSettings(mac: String): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("version", JSONObject.NULL)
+            .put("led_lock", JSONObject.NULL)
+            .put("child_lock", JSONObject.NULL)
+            .put("interval", JSONObject.NULL)
+            .put("power_calibration", JSONObject.NULL)
+            .put("lock", JSONObject.NULL)
+            .put("ssid", JSONObject.NULL)
+            .toString()
+
+    fun buildSetDeviceName(mac: String, newName: String): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("setting", JSONObject().put("name", newName))
+            .toString()
+
+    fun buildSetLedLock(mac: String, enabled: Boolean): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("led_lock", if (enabled) 1 else 0)
+            .toString()
+
+    fun buildSetChildLock(mac: String, enabled: Boolean): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("child_lock", if (enabled) 1 else 0)
+            .toString()
+
+    fun buildSetInterval(mac: String, seconds: Int): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("interval", seconds.coerceIn(1, 3600))
+            .toString()
+
+    fun buildSetPowerCalibration(mac: String, coefficient: Double): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("power_calibration", coefficient)
+            .toString()
+
+    fun buildRestartDevice(mac: String): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("cmd", "restart")
+            .toString()
+
+    fun buildActivateDevice(mac: String, code: String): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("lock", code.trim())
+            .toString()
+
+    fun buildOtaUpgrade(mac: String, otaUrl: String): String =
+        JSONObject()
+            .put("mac", normalizeMac(mac))
+            .put("setting", JSONObject().put("ota", otaUrl.trim()))
+            .toString()
 
     fun buildQueryPlugTasks(mac: String, plugIndex: Int): String {
         val setting = JSONObject().put("name", JSONObject.NULL)
@@ -151,6 +212,60 @@ object ProtocolCodec {
             .toString()
     }
 
+    /**
+     * Generates retained Home Assistant MQTT discovery payloads for zTC1.
+     */
+    fun buildTc1HaDiscovery(
+        deviceName: String,
+        mac: String,
+        plugs: Map<Int, PlugChannel>
+    ): List<Pair<String, String>> {
+        val m = normalizeMac(mac)
+        val deviceObj = JSONObject()
+            .put("identifiers", org.json.JSONArray().put("ztc1_$m"))
+            .put("name", deviceName)
+            .put("model", "zTC1")
+            .put("manufacturer", "zControl")
+
+        val list = mutableListOf<Pair<String, String>>()
+
+        // Power sensor
+        val powerCfg = JSONObject()
+            .put("name", "功率")
+            .put("uniq_id", "ztc1_power_$m")
+            .put("stat_t", "device/ztc1/$m/sensor")
+            .put("avty_t", "device/ztc1/$m/availability")
+            .put("pl_avail", "1")
+            .put("pl_not_avail", "0")
+            .put("val_tpl", "{{ value_json.power }}")
+            .put("unit_of_meas", "W")
+            .put("dev_cla", "power")
+            .put("dev", deviceObj)
+        list.add("homeassistant/sensor/$m/ztc1_power/config" to powerCfg.toString())
+
+        // 6 plug switches
+        for (i in 0 until 6) {
+            val plugName = plugs[i]?.name ?: defaultPlugName(DeviceType.TC1, i)
+            val swCfg = JSONObject()
+                .put("name", plugName)
+                .put("uniq_id", "ztc1_plug_${i}_$m")
+                .put("stat_t", "device/ztc1/$m/state")
+                .put("cmd_t", "device/ztc1/$m/set")
+                .put("avty_t", "device/ztc1/$m/availability")
+                .put("pl_avail", "1")
+                .put("pl_not_avail", "0")
+                .put("val_tpl", "{{ value_json.plug_$i.on }}")
+                .put("stat_on", 1)
+                .put("stat_off", 0)
+                .put("pl_on", "{\"mac\":\"$m\",\"plug_$i\":{\"on\":1}}")
+                .put("pl_off", "{\"mac\":\"$m\",\"plug_$i\":{\"on\":0}}")
+                .put("dev", deviceObj)
+            list.add("homeassistant/switch/$m/ztc1_plug_$i/config" to swCfg.toString())
+        }
+
+        return list
+    }
+
     fun parseDiscoveredDevice(ip: String, payload: String): DiscoveredDevice? {
         return runCatching {
             val obj = JSONObject(payload)
@@ -185,7 +300,6 @@ object ProtocolCodec {
         payload: String,
         nowMs: Long
     ): DeviceRuntimeState? {
-        // availability topic is plain text: "1" online, "0" offline
         if (topic != null && topic.endsWith("/availability")) {
             return previous.copy(
                 online = payload.trim() == "1",
@@ -201,11 +315,56 @@ object ProtocolCodec {
         var next = previous.copy(
             online = true,
             lastSeenMs = nowMs,
-            lastTransport = transport
+            lastTransport = transport,
+            statusNote = null
         )
 
         if (obj.has("version") && !obj.isNull("version")) {
             next = next.copy(firmwareVersion = obj.optString("version"))
+        }
+
+        if (obj.has("ssid") && !obj.isNull("ssid")) {
+            next = next.copy(ssid = obj.optString("ssid"))
+        }
+
+        if (obj.has("led_lock") && !obj.isNull("led_lock")) {
+            next = next.copy(ledLock = obj.optInt("led_lock", 0) != 0)
+        }
+
+        if (obj.has("child_lock") && !obj.isNull("child_lock")) {
+            next = next.copy(childLock = obj.optInt("child_lock", 0) != 0)
+        }
+
+        if (obj.has("interval") && !obj.isNull("interval")) {
+            next = next.copy(reportIntervalSeconds = obj.optInt("interval", 5).coerceAtLeast(1))
+        }
+
+        if (obj.has("power_calibration") && !obj.isNull("power_calibration")) {
+            val raw = obj.optString("power_calibration").trim()
+            val v = raw.toDoubleOrNull()
+            if (v != null && !v.isNaN() && v.isFinite()) {
+                next = next.copy(powerCalibration = v)
+            }
+        }
+
+        if (obj.has("lock") && !obj.isNull("lock")) {
+            val lockRaw = obj.opt("lock")
+            val activated = when (lockRaw) {
+                is Boolean -> lockRaw
+                is Number -> lockRaw.toInt() != 0
+                else -> lockRaw.toString().equals("true", ignoreCase = true)
+            }
+            next = next.copy(isActivated = activated)
+        }
+
+        if (obj.has("ota_progress") && !obj.isNull("ota_progress")) {
+            val progress = obj.optInt("ota_progress", 0)
+            next = next.copy(otaProgress = progress)
+            if (progress == 100) {
+                next = next.copy(statusNote = "固件 OTA 升级成功")
+            } else if (progress == -1) {
+                next = next.copy(statusNote = "固件 OTA 升级失败，请检查地址后重试")
+            }
         }
 
         if (obj.has("power") && !obj.isNull("power")) {
